@@ -1,4 +1,4 @@
-# forge-plugin-setup
+# forge-setup
 
 A GitHub Copilot skill that sets up an Atlassian Forge app: checks and installs prerequisites, creates a new app or clones an existing one, builds it, and deploys and installs it to a sandbox site after you approve each step.
 
@@ -16,7 +16,7 @@ It never deploys to production and never handles your API tokens.
 ## Files
 
 ```
-forge-plugin-setup/
+forge-setup/
 ├── SKILL.md                  # Instructions Claude follows
 ├── README.md                 # This file
 └── scripts/
@@ -26,7 +26,7 @@ forge-plugin-setup/
 
 ## Install the skill
 
-The folder must be named `forge-plugin-setup` and keep `SKILL.md` at its top level. Copilot reads the skill name from the folder name.
+The folder must be named `forge-setup` and keep `SKILL.md` at its top level. Copilot reads the skill name from the folder name.
 
 ### Option A: GitHub Copilot, personal (all your projects)
 
@@ -34,15 +34,15 @@ Linux or macOS:
 
 ```bash
 mkdir -p ~/.copilot/skills
-cp -r forge-plugin-setup ~/.copilot/skills/
-chmod +x ~/.copilot/skills/forge-plugin-setup/scripts/check-prereqs.sh
+cp -r forge-setup ~/.copilot/skills/
+chmod +x ~/.copilot/skills/forge-setup/scripts/check-prereqs.sh
 ```
 
 Windows (PowerShell):
 
 ```powershell
 New-Item -ItemType Directory -Force "$env:USERPROFILE\.copilot\skills" | Out-Null
-Copy-Item -Recurse forge-plugin-setup "$env:USERPROFILE\.copilot\skills\"
+Copy-Item -Recurse forge-setup "$env:USERPROFILE\.copilot\skills\"
 ```
 
 ### Option B: GitHub Copilot, one repository only
@@ -50,11 +50,11 @@ Copy-Item -Recurse forge-plugin-setup "$env:USERPROFILE\.copilot\skills\"
 Copy the folder into the repository you want the skill in:
 
 ```bash
-mkdir -p .github/skills
-cp -r forge-plugin-setup .github/skills/
+mkdir -p .agents/skills
+cp -r forge-setup .agents/skills/
 ```
 
-Commit `.github/skills/forge-plugin-setup` if the team should share it.
+Commit `.agents/skills/forge-setup` if the team should share it.
 
 ### Option C: GitHub Copilot CLI or VS Code, from a package
 
@@ -62,12 +62,12 @@ If you have the `.skill` file, unzip it and use Option A or B. You can also sear
 
 ### Option D: Claude Code
 
-Linux or macOS: `cp -r forge-plugin-setup ~/.claude/skills/`
+Linux or macOS: `cp -r forge-setup ~/.claude/skills/`
 Windows: copy it to `%USERPROFILE%\.claude\skills\`
 
 ### Verify
 
-- In GitHub Copilot Chat or the Copilot CLI, type `/skills` to open the skills list. `forge-plugin-setup` should appear. Or run `/skills info forge-plugin-setup`.
+- In GitHub Copilot Chat or the Copilot CLI, type `/skills` to open the skills list. `forge-setup` should appear. Or run `/skills info forge-setup`.
 - If it does not appear, reload: start a new chat or session, or run the reload command in the CLI.
 
 ## Run the skill
@@ -92,7 +92,7 @@ nvm use 22
 You can also check the prerequisites yourself:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File "$env:USERPROFILE\.copilot\skills\forge-plugin-setup\scripts\check-prereqs.ps1"
+powershell -ExecutionPolicy Bypass -File "$env:USERPROFILE\.copilot\skills\forge-setup\scripts\check-prereqs.ps1"
 ```
 
 ### Linux and macOS
@@ -100,13 +100,13 @@ powershell -ExecutionPolicy Bypass -File "$env:USERPROFILE\.copilot\skills\forge
 Check prerequisites:
 
 ```bash
-bash ~/.copilot/skills/forge-plugin-setup/scripts/check-prereqs.sh
+bash ~/.copilot/skills/forge-setup/scripts/check-prereqs.sh
 ```
 
 Install missing items (only run this after you approve):
 
 ```bash
-bash ~/.copilot/skills/forge-plugin-setup/scripts/check-prereqs.sh --install
+bash ~/.copilot/skills/forge-setup/scripts/check-prereqs.sh --install
 ```
 
 ## Manual commands

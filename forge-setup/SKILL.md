@@ -1,5 +1,5 @@
 ---
-name: forge-plugin-setup
+name: forge-setup
 description: Set up an Atlassian Forge app end to end. Checks and installs prerequisites (Node 22 via NVM, Forge CLI, git), then creates a new app with forge create or clones an existing one, installs dependencies, builds, lints, and deploys to development and installs to a sandbox site after the user approves. Use when the user asks to create, clone, set up, build, deploy or install a Forge or Jira Forge plugin.
 ---
 
