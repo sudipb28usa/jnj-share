@@ -1,0 +1,196 @@
+import java.time.Instant
+
+// ==========================================
+// CONFIGURATION
+// ==========================================
+
+// Project Keys or IDs to target (e.g. ["10001"] or ["SPC2"]). 
+// Leave empty [] to automatically scan ALL spaces/projects in the site.
+List<String> targetProjects = [
+    "10001" // MySpace2 (SPC2)
+]
+
+// Whitelisted Org Admin Account IDs who are allowed to remain as direct users
+// If you want to delete ALL individual users regardless of admin status, set to []
+List<String> allowedOrgAdminAccountIds = [
+    "712020:a86e0145-6dcc-4c1e-a780-57cc61c422a1" // Sudip Biswas (Org Admin)
+]
+
+// Roles to explicitly skip (system roles managed by Jira)
+List<String> ignoredRoleNames = [
+    "atlassian-addons-project-access"
+]
+
+// Specific roles to inspect (leave empty [] to inspect all non-ignored roles)
+List<String> targetRoleIds = []
+
+// ==========================================
+// EXECUTION LOGIC
+// ==========================================
+
+logger.info("=== [DIRECT USER AUDIT START] Enforcing Group-Only Access ===")
+
+// Step 1: Fetch and resolve all projects (Space Name and Project Key)
+def allProjectsResp = get("/rest/api/3/project").asObject(List)
+
+if (allProjectsResp.getStatus() != 200 || !(allProjectsResp.getBody() instanceof List)) {
+    logger.error("[ERROR] Failed to fetch projects list: HTTP ${allProjectsResp.getStatus()} | ${allProjectsResp.getBody()}")
+    return
+}
+
+List allProjects = (List) allProjectsResp.getBody()
+List<Map> projectsToInspect = []
+
+allProjects.each { Object p ->
+    if (p instanceof Map) {
+        Map projMap = (Map) p
+        String pId = projMap.get("id")?.toString()
+        String pKey = projMap.get("key")?.toString()
+        String pName = projMap.get("name")?.toString() ?: pKey
+
+        boolean shouldInclude = targetProjects.isEmpty() || 
+                                (pId in targetProjects) || 
+                                (pKey in targetProjects)
+
+        if (shouldInclude) {
+            projectsToInspect.add([
+                id: pId,
+                key: pKey,
+                name: pName
+            ])
+        }
+    }
+}
+
+logger.info("[PROJECTS IDENTIFIED] Found ${projectsToInspect.size()} space(s) matching criteria.")
+
+int totalUsersFound = 0
+int totalUsersDeleted = 0
+int totalGroupsPreserved = 0
+
+// Step 2: Iterate over each space
+projectsToInspect.each { Map project ->
+    String spaceName = project.get("name")
+    String projectKey = project.get("key")
+    String projectId = project.get("id")
+
+    logger.info("=================================================================")
+    logger.info("[INSPECTING SPACE] Name: '${spaceName}' | Key: '${projectKey}' | ID: '${projectId}'")
+    logger.info("=================================================================")
+
+    // Fetch the project roles map
+    def rolesMapResp = get("/rest/api/3/project/${projectKey}/role").asObject(Map)
+    if (rolesMapResp.getStatus() != 200 || !(rolesMapResp.getBody() instanceof Map)) {
+        logger.error("[ERROR] Could not fetch roles map for Space '${spaceName}' (${projectKey}): HTTP ${rolesMapResp.getStatus()}")
+        return
+    }
+
+    Map rolesMap = (Map) rolesMapResp.getBody()
+    logger.info("[SPACE: ${spaceName} (${projectKey})] Found ${rolesMap.size()} total role(s).")
+
+    rolesMap.each { Object roleNameObj, Object roleUrlObj ->
+        String roleName = roleNameObj?.toString() ?: "Unknown Role"
+        String roleUrl = roleUrlObj?.toString() ?: ""
+
+        // Extract roleId from the URL (e.g. ".../role/10002")
+        String roleId = roleUrl.tokenize("/").last()
+
+        // Skip system add-on roles
+        if (roleName in ignoredRoleNames) {
+            logger.info("--- [SKIPPED SYSTEM ROLE] '${roleName}' (ID: ${roleId}) in Space '${spaceName}' (${projectKey}) ---")
+            return
+        }
+
+        if (!targetRoleIds.isEmpty() && !(roleId in targetRoleIds)) {
+            return
+        }
+
+        // Step 3: Fetch full role details by role ID
+        def roleDetailResp = get("/rest/api/3/project/${projectKey}/role/${roleId}").asObject(Map)
+        if (roleDetailResp.getStatus() != 200 || !(roleDetailResp.getBody() instanceof Map)) {
+            logger.warn("[ROLE: ${roleName}] Could not fetch members for role ID ${roleId}: HTTP ${roleDetailResp.getStatus()}")
+            return
+        }
+
+        Map roleDetail = (Map) roleDetailResp.getBody()
+        List actors = (List) (roleDetail.get("actors") ?: [])
+
+        logger.info("--- [ROLE] '${roleName}' (ID: ${roleId}) | Total actors: ${actors.size()} in Space '${spaceName}' (${projectKey}) ---")
+
+        if (actors.isEmpty()) {
+            logger.info("    └── Role is empty.")
+            return
+        }
+
+        actors.each { Object rawActor ->
+            if (!(rawActor instanceof Map)) return
+            Map actor = (Map) rawActor
+
+            String actorType = actor.get("type")?.toString() ?: "UNKNOWN_TYPE"
+            Map actorUser = (Map) actor.get("actorUser")
+            Map actorGroup = (Map) actor.get("actorGroup")
+
+            // Extract Account ID / Name
+            String accountId = actorUser?.get("accountId")?.toString() ?: 
+                               actor.get("name")?.toString() ?: 
+                               actor.get("id")?.toString()
+
+            String displayName = actorUser?.get("displayName")?.toString() ?: 
+                                 actorGroup?.get("displayName")?.toString() ?: 
+                                 actorGroup?.get("name")?.toString() ?: 
+                                 actor.get("displayName")?.toString() ?: 
+                                 accountId
+
+            // Detailed actor logging
+            logger.info("    ├── [ACTOR DETECTED] Type: '${actorType}' | Name: '${displayName}' | ID: '${accountId}'")
+
+            // Check if this actor is a User vs a Group
+            boolean isUser = (actorUser != null) || 
+                             "atlassian-user-role-actor".equalsIgnoreCase(actorType) ||
+                             actorType.toLowerCase().contains("user")
+
+            if (isUser) {
+                // Skip system/app users if any appear in regular roles
+                if (accountId.startsWith("addon_") || accountId.startsWith("app_")) {
+                    logger.info("    │   └── [SYSTEM APP PRESERVED] App actor '${displayName}' retained.")
+                    return
+                }
+
+                totalUsersFound++
+
+                // Check whitelist
+                boolean isWhitelisted = allowedOrgAdminAccountIds.contains(accountId)
+
+                if (isWhitelisted) {
+                    logger.info("    │   └── [RETAINED] User '${displayName}' (${accountId}) is whitelisted Org Admin.")
+                } else {
+                    logger.warn("    │   └── >>> [UNAUTHORIZED DIRECT USER] User '${displayName}' (${accountId}) in Space '${spaceName}' (${projectKey}). Deleting from role '${roleName}'...")
+
+                    def deleteResp = delete("/rest/api/3/project/${projectKey}/role/${roleId}")
+                        .queryString("user", accountId)
+                        .asString()
+
+                    int statusCode = deleteResp.getStatus()
+
+                    if (statusCode == 204) {
+                        totalUsersDeleted++
+                        logger.info("    │       └── [DELETED SUCCESS] Removed '${displayName}' (${accountId}) from Space '${spaceName}' (${projectKey}).")
+                    } else {
+                        logger.error("    │       └── [DELETE FAILED] Could not remove '${displayName}'. HTTP ${statusCode} | ${deleteResp.getBody()}")
+                    }
+                }
+            } else {
+                // Preserved Group actor
+                totalGroupsPreserved++
+                logger.info("    │   └── [GROUP PRESERVED] Group '${displayName}' remains intact.")
+            }
+        }
+    }
+}
+
+logger.info("=================================================================")
+logger.info("=== [AUDIT SUMMARY] ===")
+logger.info("├── Direct users discovered : ${totalUsersFound}")
+logger.info("├── Direct users deleted    : ${totalUsersDeleted}")
+logger.info("└── Groups preserved        : ${totalGroupsPreserved}")
+logger.info("=================================================================")
